@@ -182,6 +182,19 @@ func (conn *Conn) IsConnected() bool {
 	return connected
 }
 
+// UserInfo returns user_info(); without requireing a scope
+func (conn *Conn) UserInfo() (*UserInfo, error) {
+	var userInfo UserInfo
+	res, err := conn.ensureWrite(ProtoReqUserInfo, nil)
+	if err == nil {
+		if err = msgpack.Unmarshal(res, &userInfo); err != nil {
+			return nil, err
+		}
+		return &userInfo, nil
+	}
+	return nil, err
+}
+
 // Query ThingsDB using code.
 //
 // Example:

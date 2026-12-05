@@ -18,6 +18,7 @@
     * [AuthPassword(username, password) -> error](#AuthPassword)
     * [AuthToken(token) -> error](#AuthToken)
     * [IsConnected() -> bool](#IsConnected)
+    * [UserInfo() -> UserInfo](#UserInfo)
     * [Query(scope, code, vars) -> any, error](#Query)
     * [QueryRaw(scope, code, vars) -> []byte, error](#QueryRaw)
 	* [QueryInto(scope, code, vars, dest) -> error](#QueryInto)
@@ -212,6 +213,10 @@ AuthToken can be used to authenticate a connection using a token.
 IsConnected returns `true` when the connector is connected to ThingsDB, `false` if not.
 
 > Note: this function does not care is the connection is authenticated
+
+### UserInfo
+
+UserInfo returns `user_info();` without the need fot a specific scope.
 
 ### Query
 

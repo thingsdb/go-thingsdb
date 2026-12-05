@@ -1,7 +1,7 @@
 package thingsdb
 
 // Version exposes the go-thingsdb version
-const Version = "1.2.5"
+const Version = "1.3.0"
 
 //Publish module:
 //

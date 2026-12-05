@@ -60,4 +60,6 @@ const (
 	ProtoReqEmit Proto = 40
 	// ProtoReqEmitPeers requires `[scope, roomId, event, arguments...]`
 	ProtoReqEmitPeers Proto = 41
+	// ProtoReqUserInfo requires `nil`
+	ProtoReqUserInfo Proto = 42
 )

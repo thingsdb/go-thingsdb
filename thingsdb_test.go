@@ -4,7 +4,6 @@ import (
 	"crypto/tls"
 	"os"
 	"testing"
-	"time"
 )
 
 // TestNewConn
@@ -72,10 +71,14 @@ func TestLocal(t *testing.T) {
 		if err := conn.AuthPassword("admin", "pass"); err != nil {
 			t.Fatalf(`Failed to authenticate: %v`, err)
 		} else {
-			room := NewRoom("//stuff", "'my_room';")
-			if err := room.Join(conn, time.Second*3); err != nil {
-				t.Fatalf(`Failed to join: %v`, err)
+			if userInfo, err := conn.UserInfo(); err != nil {
+				t.Fatalf(`Failed to get user info: %v`, err)
+			} else {
+				if userInfo.HasPassword == false {
+					t.Fatalf("Expected HasPassword to be true")
+				}
 			}
+
 		}
 	}
 }
