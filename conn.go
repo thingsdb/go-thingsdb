@@ -693,6 +693,7 @@ func (conn *Conn) listen() {
 					}
 				}
 			case ProtoOnSession:
+				log.Println("DEBUG: hre...")
 				conn.onSession(pkg)
 			}
 
