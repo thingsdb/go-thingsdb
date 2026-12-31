@@ -746,7 +746,9 @@ func (conn *Conn) onSession(pkg *pkg) {
 		}
 		conn.sessions[sess.Scope] = sess.Session
 		if conn.sessionFn != nil && *conn.sessionFn != "" {
-			saveSessions(conn.sessions, *conn.sessionFn)
+			if err := saveSessions(conn.sessions, *conn.sessionFn); err != nil {
+				conn.logError("failed to store session to file (%s): %v", conn.Sessions, err)
+			}
 		}
 	}
 }
