@@ -4,6 +4,7 @@ import (
 	"crypto/tls"
 	"fmt"
 	"log"
+	"maps"
 	"net"
 	"strings"
 	"sync"
@@ -58,6 +59,7 @@ type Conn struct {
 	LogLevel             LogLevelType
 	OnNodeStatus         func(ns *NodeStatus)
 	OnWarning            func(we *WarnEvent)
+	OnSession            func(se *OnSession)
 }
 
 // NewConn creates a new ThingsDB Connector.
@@ -144,11 +146,16 @@ func (conn *Conn) ToString() string {
 //
 //	err := thingsdb.SetSessionsFn("/tmp/sessions.mp")
 func (conn *Conn) SetSessionsFn(sessionsFn *string) error {
+	var fnCopy *string
+	if sessionsFn != nil {
+		s := *sessionsFn
+		fnCopy = &s
+	}
 	conn.sessMux.Lock()
 	defer conn.sessMux.Unlock()
-	conn.sessionFn = sessionsFn
+	conn.sessionFn = fnCopy
 	if conn.sessionFn != nil && *conn.sessionFn != "" {
-		sessions, err := loadOrInitSessions(*sessionsFn)
+		sessions, err := loadOrInitSessions(*fnCopy)
 		if err != nil {
 			return err
 		}
@@ -157,16 +164,27 @@ func (conn *Conn) SetSessionsFn(sessionsFn *string) error {
 	return nil
 }
 
-// ClearSessions clears all sessions
+// Sessions returns all stored sessions {scope: session}
 // Example:
 //
-//	err := thingsdb.ClearSessions()
-func (conn *Conn) ClearSessions() error {
+//	err := thingsdb.Sessions()
+func (conn *Conn) Sessions() map[string][]byte {
 	conn.sessMux.Lock()
 	defer conn.sessMux.Unlock()
-	for k := range conn.sessions {
-		delete(conn.sessions, k)
-	}
+	return maps.Clone(conn.sessions)
+}
+
+// ClearSession clears all specific scope sessions
+// Example:
+//
+//	err := thingsdb.ClearSession("@collection:stuff")
+func (conn *Conn) ClearSession(scope string) error {
+	conn.sessMux.Lock()
+	defer conn.sessMux.Unlock()
+
+	delete(conn.sessions, scope)
+
+	_, _ = conn.write(ProtoReqSession, []any{scope, nil}, authTimeout)
 
 	if conn.sessionFn != nil && *conn.sessionFn != "" {
 		return saveSessions(conn.sessions, *conn.sessionFn)
@@ -693,7 +711,6 @@ func (conn *Conn) listen() {
 					}
 				}
 			case ProtoOnSession:
-				log.Println("DEBUG: hre...")
 				conn.onSession(pkg)
 			}
 
@@ -720,10 +737,13 @@ func (conn *Conn) onSession(pkg *pkg) {
 	conn.sessMux.Lock()
 	defer conn.sessMux.Unlock()
 
-	var sess onSession
+	var sess OnSession
 	if err := msgpack.Unmarshal(pkg.data, &sess); err != nil {
 		conn.logError("Failed to unpack session: %v", err)
 	} else {
+		if conn.OnSession != nil {
+			conn.OnSession(&sess)
+		}
 		conn.sessions[sess.Scope] = sess.Session
 		if conn.sessionFn != nil && *conn.sessionFn != "" {
 			saveSessions(conn.sessions, *conn.sessionFn)

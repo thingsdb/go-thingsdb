@@ -8,13 +8,13 @@ import (
 	"github.com/vmihailenco/msgpack/v5"
 )
 
-// roomEvent is an event dedicated to the rooms API (Join/Leave/Emit/Delete)
-type onSession struct {
+// OnSession is received when a new session is created
+type OnSession struct {
 	Scope   string
 	Session []byte
 }
 
-func (s *onSession) DecodeMsgpack(dec *msgpack.Decoder) error {
+func (s *OnSession) DecodeMsgpack(dec *msgpack.Decoder) error {
 	n, err := dec.DecodeArrayLen()
 	if err != nil {
 		return err
