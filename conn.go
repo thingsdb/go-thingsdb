@@ -164,17 +164,15 @@ func (conn *Conn) SetSessionsFn(sessionsFn *string) error {
 	return nil
 }
 
-// Sessions returns all stored sessions {scope: session}
-// Example:
-//
-//	err := thingsdb.Sessions()
+// Sessions returns a `map[string][]byte` mapping scope names to their
+// encrypted sessions.
 func (conn *Conn) Sessions() map[string][]byte {
 	conn.sessMux.Lock()
 	defer conn.sessMux.Unlock()
 	return maps.Clone(conn.sessions)
 }
 
-// ClearSession clears all specific scope sessions
+// ClearSession clears the specific scope sessions
 // Example:
 //
 //	err := thingsdb.ClearSession("@collection:stuff")
