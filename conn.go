@@ -466,7 +466,7 @@ func (conn *Conn) uploadSessions() {
 	conn.sessMux.Lock()
 	defer conn.sessMux.Unlock()
 	for scope, session := range conn.sessions {
-		if _, err := conn.write(ProtoReqSession, []any{scope, session}, authTimeout); err != nil {
+		if _, err := conn.ensureWrite(ProtoReqSession, []any{scope, session}); err != nil {
 			conn.logError("failed to upload session: %v", err)
 		}
 	}
