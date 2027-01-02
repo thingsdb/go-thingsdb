@@ -14,6 +14,9 @@
     * [NewConn(host, port, config) -> *Conn](#NewConn)
     * [AddNode(host, port)](#AddNode)
     * [ToString() -> string](#ToString)
+	* [SetSessionsFn() -> error](#SetSessionsFn)
+	* [Sessions() -> map[string][]byte](#Sessions)
+	* [ClearSession(scope) -> error](#ClearSession)
     * [Connect() -> error](#Connect)
     * [AuthPassword(username, password) -> error](#AuthPassword)
     * [AuthToken(token) -> error](#AuthToken)
@@ -137,6 +140,7 @@ LogCh                | chan string        | `nil`        | Forward logging to th
 LogLevel             | LogLevelType       | `LogWarning` | Log level. Available levels: `LogDebug`, `LogInfo`, `LogWarning` and `LogError`.
 OnNodeStatus         | func(\*NodeStatus) | `nil`        | Called when a new node status is received. If implemented, the callback will be called before the client will handle the new status.
 OnWarning            | func(\*WarnEvent)  | `nil`        | Called when a warning is received from ThingsDB. If *not* implemented (`nil`), the client will log a warning.
+OnSession            | func(\*OnSession)  | `nil`        | Called when a session is received from ThingsDB. Sessions are still stored _(on file or in memory, depending on `SetSessionsFn()`)_ even if this callback is not set.
 
 *Example:*
 
@@ -194,6 +198,43 @@ Prints the current node address used by the connection.
 
 ```go
 thingsdb.NewConn("localhost", 9200, nil).ToString()  // "localhost:9200"
+```
+
+### SetSessionsFn
+
+Sets the path to the session store file. If not set (or `nil`), sessions are kept in memory only.
+
+*Example:*
+
+```go
+sessionsFn := "/tmp/sessions.mp"
+conn := thingsdb.NewConn("localhost", 9200, nil)
+if err := conn.SetSessionsFn(&sessionsFn); err != nil {
+	log.Fatal(err)
+}
+```
+
+### Sessions
+
+Returns a `map[string][]byte` mapping scope names to their encrypted sessions. Inspecting the keys is especially useful for checking which scopes have sessions.
+
+*Exmaple:*
+```go
+sessions := conn.Sessions()
+for scope := range sessions {
+	fmt.Println("session:", scope)
+}
+```
+
+### ClearSession
+
+Clears the session for the given scope locally and notifies ThingsDB to remove it from the stream. Does not return an error if no session existed for that scope.
+
+*Exmaple:*
+```go
+if err := conn.ClearSession("@collection:stuff"); err != nil {
+	log.Fatal(err)
+}
 ```
 
 ### Connect

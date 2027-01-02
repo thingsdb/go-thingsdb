@@ -27,6 +27,9 @@ const (
 	// ProtoOnRoomDelete room removed from ThingsDB
 	ProtoOnRoomDelete Proto = 9
 
+	// ProtoOnSession new session
+	ProtoOnSession Proto = 10
+
 	/*
 	 * Responses
 	 */
@@ -62,4 +65,6 @@ const (
 	ProtoReqEmitPeers Proto = 41
 	// ProtoReqUserInfo requires `nil`
 	ProtoReqUserInfo Proto = 42
+	// ProtoReqSession requires [scope, session]
+	ProtoReqSession Proto = 43
 )

@@ -4,6 +4,7 @@ import (
 	"crypto/tls"
 	"fmt"
 	"log"
+	"maps"
 	"net"
 	"strings"
 	"sync"
@@ -34,17 +35,20 @@ const (
 // Conn is a ThingsDB connection to a single node.
 type Conn struct {
 	// Private
-	nodes    []node
-	nodeIdx  int
-	pid      uint16
-	token    *string
-	username *string
-	password *string
-	buf      *buffer
-	respMap  map[uint16]chan *pkg
-	config   *tls.Config
-	mux      sync.Mutex
-	rooms    *roomStore
+	nodes     []node
+	nodeIdx   int
+	pid       uint16
+	token     *string
+	username  *string
+	password  *string
+	buf       *buffer
+	respMap   map[uint16]chan *pkg
+	config    *tls.Config
+	mux       sync.Mutex
+	rooms     *roomStore
+	sessMux   sync.Mutex
+	sessions  map[string][]byte
+	sessionFn *string
 
 	// Public
 	DefaultTimeout       time.Duration
@@ -55,6 +59,7 @@ type Conn struct {
 	LogLevel             LogLevelType
 	OnNodeStatus         func(ns *NodeStatus)
 	OnWarning            func(we *WarnEvent)
+	OnSession            func(se *OnSession)
 }
 
 // NewConn creates a new ThingsDB Connector.
@@ -83,6 +88,8 @@ func NewConn(host string, port uint16, config *tls.Config) *Conn {
 		config:   config,
 		mux:      sync.Mutex{},
 		rooms:    newRoomStore(),
+		sessMux:  sync.Mutex{},
+		sessions: make(map[string][]byte),
 
 		// Public
 		DefaultTimeout:       0,
@@ -130,6 +137,59 @@ func (conn *Conn) ToString() string {
 	return fmt.Sprintf("%s:%d", node.host, node.port)
 }
 
+// SetSessionsFn sets a session file for storing sessions.
+//
+// This should best be called before authentication so sessions will be
+// set on the connection.
+//
+// Example:
+//
+//	err := thingsdb.SetSessionsFn("/tmp/sessions.mp")
+func (conn *Conn) SetSessionsFn(sessionsFn *string) error {
+	var fnCopy *string
+	if sessionsFn != nil {
+		s := *sessionsFn
+		fnCopy = &s
+	}
+	conn.sessMux.Lock()
+	defer conn.sessMux.Unlock()
+	conn.sessionFn = fnCopy
+	if conn.sessionFn != nil && *conn.sessionFn != "" {
+		sessions, err := loadOrInitSessions(*fnCopy)
+		if err != nil {
+			return err
+		}
+		conn.sessions = sessions
+	}
+	return nil
+}
+
+// Sessions returns a `map[string][]byte` mapping scope names to their
+// encrypted sessions.
+func (conn *Conn) Sessions() map[string][]byte {
+	conn.sessMux.Lock()
+	defer conn.sessMux.Unlock()
+	return maps.Clone(conn.sessions)
+}
+
+// ClearSession clears the specific scope sessions
+// Example:
+//
+//	err := thingsdb.ClearSession("@collection:stuff")
+func (conn *Conn) ClearSession(scope string) error {
+	conn.sessMux.Lock()
+	defer conn.sessMux.Unlock()
+
+	delete(conn.sessions, scope)
+
+	_, _ = conn.write(ProtoReqSession, []any{scope, nil}, authTimeout)
+
+	if conn.sessionFn != nil && *conn.sessionFn != "" {
+		return saveSessions(conn.sessions, *conn.sessionFn)
+	}
+	return nil
+}
+
 // Connect creates the TCP connection to the node.
 func (conn *Conn) Connect() error {
 	if conn.IsConnected() {
@@ -158,8 +218,11 @@ func (conn *Conn) AuthPassword(username, password string) error {
 	conn.username = &username
 	conn.password = &password
 	conn.token = nil
-	_, err := conn.write(ProtoReqAuth, []string{*conn.username, *conn.password}, authTimeout)
-	return err
+	if _, err := conn.write(ProtoReqAuth, []string{*conn.username, *conn.password}, authTimeout); err != nil {
+		return err
+	}
+	conn.uploadSessions()
+	return nil
 }
 
 // AuthToken can be used to authenticate a connection using a token.
@@ -167,8 +230,11 @@ func (conn *Conn) AuthToken(token string) error {
 	conn.username = nil
 	conn.password = nil
 	conn.token = &token
-	_, err := conn.write(ProtoReqAuth, *conn.token, authTimeout)
-	return err
+	if _, err := conn.write(ProtoReqAuth, *conn.token, authTimeout); err != nil {
+		return err
+	}
+	conn.uploadSessions()
+	return nil
 }
 
 // IsConnected returns `true` when the connector is connected to ThingsDB, `false` if not.
@@ -378,16 +444,32 @@ func (conn *Conn) node() *node {
 func (conn *Conn) auth() error {
 
 	if conn.token != nil {
-		_, err := conn.ensureWrite(ProtoReqAuth, *conn.token)
-		return err
+		if _, err := conn.ensureWrite(ProtoReqAuth, *conn.token); err != nil {
+			return err
+		}
+		conn.uploadSessions()
+		return nil
 	}
 
 	if conn.username != nil && conn.password != nil {
-		_, err := conn.ensureWrite(ProtoReqAuth, []string{*conn.username, *conn.password})
-		return err
+		if _, err := conn.ensureWrite(ProtoReqAuth, []string{*conn.username, *conn.password}); err != nil {
+			return err
+		}
+		conn.uploadSessions()
+		return nil
 	}
 
 	return fmt.Errorf("no authentication method available")
+}
+
+func (conn *Conn) uploadSessions() {
+	conn.sessMux.Lock()
+	defer conn.sessMux.Unlock()
+	for scope, session := range conn.sessions {
+		if _, err := conn.ensureWrite(ProtoReqSession, []any{scope, session}); err != nil {
+			conn.logError("failed to upload session: %v", err)
+		}
+	}
 }
 
 func (conn *Conn) connect() error {
@@ -626,6 +708,8 @@ func (conn *Conn) listen() {
 						conn.logInfo("Room Id %d is not registered on this connection", ev.Id)
 					}
 				}
+			case ProtoOnSession:
+				conn.onSession(pkg)
 			}
 
 		case pkg := <-conn.buf.pkgCh:
@@ -642,6 +726,26 @@ func (conn *Conn) listen() {
 				conn.closeAndReconnect("Err: %s (%s)", niceErr(err), conn.ToString())
 			} else {
 				conn.Close()
+			}
+		}
+	}
+}
+
+func (conn *Conn) onSession(pkg *pkg) {
+	conn.sessMux.Lock()
+	defer conn.sessMux.Unlock()
+
+	var sess OnSession
+	if err := msgpack.Unmarshal(pkg.data, &sess); err != nil {
+		conn.logError("Failed to unpack session: %v", err)
+	} else {
+		if conn.OnSession != nil {
+			conn.OnSession(&sess)
+		}
+		conn.sessions[sess.Scope] = sess.Session
+		if conn.sessionFn != nil && *conn.sessionFn != "" {
+			if err := saveSessions(conn.sessions, *conn.sessionFn); err != nil {
+				conn.logError("failed to store session to file (%s): %v", conn.Sessions, err)
 			}
 		}
 	}
@@ -664,6 +768,7 @@ func (conn *Conn) reconnectLoop() {
 						conn.logWarning("Unable to re-join all rooms: %v", err)
 					}
 				}
+				conn.uploadSessions()
 			} else {
 				conn.logError("Authentication has failed")
 			}
